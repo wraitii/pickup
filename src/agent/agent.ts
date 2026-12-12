@@ -12,6 +12,8 @@ import { localModel, localStream, LOCAL_MODEL_ID } from './local'
 import { SYSTEM_PROMPT, fullState, transportLine, lsListing } from './prompt'
 import { userChanges, markSeen } from './changes'
 import uiGuide from './ui.txt?raw'
+import { encodeWav } from '../music/wav'
+import { audioDetails, supportsAudio, takeAudio, withAudio } from './audio'
 import { browserModel } from './browserModel'
 
 export const models = createModels()
@@ -223,6 +225,24 @@ const tools: AgentTool<any>[] = [
     },
   }),
   tool({
+    name: 'listen_audio',
+    label: 'Listen to audio',
+    description: 'Hear a stereo WAV preview (no live playback) of a clip ref, "song", or a 1-based bar range like "9-16". ' +
+      'Use for groove, tone and musical feel. Includes all tracks and up to 30 seconds of music plus a one-second tail.',
+    parameters: Type.Object({
+      target: Type.String(),
+      bars: Type.Optional(Type.Integer({ minimum: 1, maximum: 128 })),
+    }),
+    execute: async (_id, p) => {
+      const { pattern, bars, title } = await listenTarget(p.target)
+      const bpm = songMeta.value.bpm
+      const cps = bpm / 240
+      const n = Math.min(p.bars ?? bars, bars, Math.floor(30 * cps))
+      const { channels, sampleRate } = await renderPattern(pattern, n, cps)
+      return text(`${title}, first ${n} of ${bars} bars at ${bpm} bpm, stereo WAV`, await audioDetails(encodeWav(channels, sampleRate)))
+    },
+  }),
+  tool({
     name: 'listen',
     label: 'Listen',
     description:
@@ -323,17 +343,25 @@ export function attachedChanges(m: AgentMessage): string {
   return rawText(m).match(CONTEXT_RE)?.[0].match(CHANGES_RE)?.[1] ?? ''
 }
 
+function toolsFor(model: Model<any>) {
+  return supportsAudio(model) ? tools : tools.filter(t => t.name !== 'listen_audio')
+}
+
 function createAgent(messages: AgentMessage[]) {
+  const model = getModel(settings.model)
   const agent = new Agent({
     initialState: {
       systemPrompt: SYSTEM_PROMPT,
       thinkingLevel: settings.reasoning,
-      model: getModel(settings.model),
-      tools,
+      model,
+      tools: toolsFor(model),
       messages,
     },
-    streamFn: (model, context, options) =>
-      model.provider === 'local' ? localStream(model, context, options) : models.streamSimple(model, context, options),
+    streamFn: (model, context, options) => {
+      if (model.provider === 'local') return localStream(model, context, options)
+      const clips = supportsAudio(model) ? takeAudio(context) : []
+      return models.streamSimple(model, context, clips.length ? { ...options, onPayload: withAudio(clips) } : options)
+    },
     getApiKey: () => settings.apiKey,
     toolExecution: 'sequential',
   })
@@ -387,6 +415,7 @@ export async function send(input: string) {
   chat.busy = true
   try {
     agent.state.model = getModel(settings.model)
+    agent.state.tools = toolsFor(agent.state.model)
     agent.state.thinkingLevel = settings.reasoning
     const first = !agent.state.messages.some((m) => m.role === 'user')
     const changes = first ? '' : userChanges()

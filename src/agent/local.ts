@@ -2,7 +2,8 @@
 // relay on the user's machine (node scripts/band.mjs serve), where an outside
 // driver (e.g. Claude Code in a terminal) plays the band. Works from any origin
 // that may reach localhost: the relay sends CORS / private-network headers.
-import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Model } from '@earendil-works/pi-ai'
+import { takeAudio } from './audio.ts'
+import { getCurrentSystemPrompt, createAssistantMessageEventStream, type AssistantMessage, type Context, type Model } from '@earendil-works/pi-ai'
 
 export const LOCAL_MODEL_ID = 'local/driver'
 export const LOCAL_RELAY = 'http://localhost:7878'
@@ -45,12 +46,15 @@ export function localStream(model: Model<any>, context: Context, options?: { sig
 
   const last: any = context.messages[context.messages.length - 1]
   const image = last?.role === 'toolResult' ? last.content.find((c: any) => c.type === 'image') : undefined
+  const [wav] = takeAudio(context)
   const turn = {
+    audio: wav && { data: wav, mimeType: 'audio/wav' },
     kind: last?.role === 'toolResult' ? 'toolResult' : 'user',
     text: textOf(last?.content ?? ''),
     image: image && { data: image.data, mimeType: image.mimeType },
     isError: last?.isError,
-    system: context.systemPrompt ?? '',
+    system: (getCurrentSystemPrompt(context.messages) || context.systemPrompt || '') +
+      '\nUse listen_audio with target and optional bars for a stereo WAV preview (up to 30 seconds plus tail).',
   }
 
   fetch(`${LOCAL_RELAY}/turn`, {

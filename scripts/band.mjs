@@ -4,7 +4,7 @@
 //   node scripts/band.mjs serve              run the local relay (keep it running)
 //   node scripts/band.mjs wait               block until the user sends a message; print it
 //   node scripts/band.mjs system             print the band's system prompt
-//   node scripts/band.mjs tool <name> [json] call a band tool (args as JSON, or on stdin); print its result
+//   node scripts/band.mjs tool [--json] <name> [json] call a band tool (args as JSON, or on stdin); print its result
 //   node scripts/band.mjs say [text]         reply to the user (text or stdin); ends the turn
 //
 // In the app, pick the "Local" band model. Each turn the page POSTs /turn to the
@@ -56,15 +56,22 @@ function serve() {
     respond(action)
   }
 
-  /** Tool results as text; an image goes to a temp file whose path is appended. */
-  function describe(turn) {
+  function describe(turn, json) {
+    const content = [{ type: 'text', text: turn.text }]
     let out = turn.isError ? `ERROR: ${turn.text}` : turn.text
-    if (turn.image) {
-      const file = path.join(os.tmpdir(), `pickup-band-${Date.now()}.png`)
-      fs.writeFileSync(file, Buffer.from(turn.image.data, 'base64'))
-      out += `\n[image saved to ${file}]`
+    for (const [type, ext, mimeType] of [['image', 'png', 'image/png'], ['audio', 'wav', 'audio/wav']]) {
+      const media = turn[type]
+      if (!media) continue
+      if (json) {
+        content.push({ type, data: media.data, mimeType })
+      } else {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pickup-band-'))
+        const file = path.join(dir, `preview.${ext}`)
+        fs.writeFileSync(file, Buffer.from(media.data, 'base64'), { mode: 0o600 })
+        out += `\n[${type} saved to ${file}]`
+      }
     }
-    return out
+    return json ? JSON.stringify({ content, isError: !!turn.isError }) : out
   }
 
   const body = (req) =>
@@ -139,7 +146,8 @@ function serve() {
             toolWaiter = null
             throw e
           }
-          return send(200, describe(await result))
+          const json = req.headers.accept === 'application/json'
+          return send(200, describe(await result, json), json ? 'application/json' : undefined)
         }
         case 'POST /say': {
           const { text } = await body(req)
@@ -166,10 +174,10 @@ const stdin = async () => {
   return data
 }
 
-async function call(method, route, payload) {
+async function call(method, route, payload, jsonResult = false) {
   const res = await fetch(BASE + route, {
     method,
-    headers: payload ? { 'content-type': 'application/json' } : undefined,
+    headers: payload ? { 'content-type': 'application/json', accept: jsonResult ? 'application/json' : 'text/plain' } : undefined,
     body: payload ? JSON.stringify(payload) : undefined,
   }).catch(() => {
     throw new Error(`No relay at ${BASE}. Start it with: node scripts/band.mjs serve`)
@@ -200,10 +208,11 @@ switch (cmd) {
     console.log((await call('GET', '/system')).text)
     break
   case 'tool': {
-    const [name, json] = rest
+    const jsonResult = rest[0] === '--json'
+    const [name, json] = jsonResult ? rest.slice(1) : rest
     if (!name) throw new Error('usage: band.mjs tool <name> [json args, or on stdin]')
     const raw = json ?? (await stdin())
-    console.log((await call('POST', '/tool', { name, args: raw.trim() ? JSON.parse(raw) : {} })).text)
+    console.log((await call('POST', '/tool', { name, args: raw.trim() ? JSON.parse(raw) : {} }, jsonResult)).text)
     break
   }
   case 'say': {

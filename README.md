@@ -35,6 +35,20 @@ Pick a provider in the top bar's settings. OpenRouter shows the API key, model a
   instead of API credits. No API key. Each band turn goes to a relay on your machine, and an
   outside driver (for example Claude Code in a terminal) plays the band.
 
+### Listening to the music
+
+Use `listen_audio` to judge timing, tone and musical feel. It renders a stereo
+44.1 kHz WAV offline without starting playback. Pick a clip, the song or a
+timeline range. The preview starts at the beginning of that target and covers
+up to 30 seconds in whole bars, plus a one-second effects tail. For a later
+passage, request its bar range directly.
+
+Local drivers and MiMo V2.6 Pro on OpenRouter get this tool. Like `listen`,
+it includes all tracks regardless of mute/solo. MiMo receives the audio,
+including any mic takes played in that passage, via OpenRouter on the next
+request only. Pickup keeps the WAV out of saved chat history. Other models
+can still use `listen` for levels and a spectrogram.
+
 ## Local usage
 
 1. Start the relay and keep it running (Node 18+, no dependencies):
@@ -78,9 +92,23 @@ Pick a provider in the top bar's settings. OpenRouter shows the API key, model a
 | `rm`          | `path`                      | delete a clip (refused while it's placed)              |
 | `play`        | `target`                    | what the user hears: a clip ref, `"song"`, or `"9-16"` |
 | `listen`      | `target`, optional `bars`   | offline render: per-bar level table plus spectrogram   |
+| `listen_audio` | `target`, optional `bars`   | offline stereo WAV preview                              |
 | `list_sounds` | optional `query`            | search sample and synth names                          |
 
-`listen` saves its spectrogram to a temp PNG and prints the path.
+By default `listen` and `listen_audio` print the path to a temporary PNG or
+WAV. For a session bridge, pass `--json` to receive the media inline instead.
+
+```sh
+node scripts/band.mjs tool listen_audio '{"target":"9-12"}'
+node scripts/band.mjs tool --json listen_audio '{"target":"verse/main","bars":4}'
+```
+
+The second command returns a JSON tool result with `isError` and a `content`
+array. Forward the `type: "audio"` block (base64 `data`, `mimeType: "audio/wav"`)
+to the session's audio input. Avoid printing the base64 into the model's text
+context. HTTP drivers can request the same format by setting
+`Accept: application/json` on `POST /tool` with a body such as
+`{"name":"listen_audio","args":{"target":"9-12"}}`.
 
 Pass long `write` content on stdin to avoid shell quoting:
 

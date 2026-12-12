@@ -9,6 +9,7 @@ import { encodeWav } from '../music/wav'
 import { start, stop, unloop, regionOf, buildRegion } from '../music/conductor'
 import { recorder, recordings, startRecording, stopRecording, saveRecording, recName, takeBars, REC_PREFIX } from '../music/recordings'
 import { chat, transcript, bandModelOptions, DEFAULT_BAND_MODEL, resetChat } from '../agent/agent'
+import { supportsAudio } from '../agent/audio'
 import { LOCAL_MODEL_ID } from '../agent/local'
 import { failedSampleMaps } from '../music/strudel'
 
@@ -326,6 +327,7 @@ async function onImport(e: Event) {
             <option v-for="level in reasoningLevels" :key="level" :value="level">{{ level }}</option>
           </select>
         </label>
+        <p v-if="model && supportsAudio(model)" class="muted">The band can send audio previews to OpenRouter, including mic takes used in the music and muted tracks.</p>
         <p class="muted">{{ model?.reasoning ? 'Higher effort can take longer and cost more. Applies to your next message.' : 'Reasoning effort is not available for this model.' }}</p>
       </template>
       <div v-else class="local-help">
@@ -335,7 +337,7 @@ async function onImport(e: Event) {
             <code>node scripts/band.mjs serve</code>
           </li>
           <li>Ask your agent to connect:
-            <blockquote>Connect to Pickup using scripts/band.mjs. Wait for messages with wait, read the instructions with system, use tool to play the band, and reply with say. Keep waiting for the next message after each reply.</blockquote>
+            <blockquote>Connect to Pickup using scripts/band.mjs. Wait for messages with wait, read the instructions with system, use tool to play the band, use listen_audio for WAV previews if you can hear audio, and reply with say. Keep waiting for the next message after each reply.</blockquote>
           </li>
           <li>Send a message in Pickup's chat to start.</li>
         </ol>
